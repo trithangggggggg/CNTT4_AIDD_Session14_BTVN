@@ -1,8 +1,10 @@
 body { font-family: system-ui, sans-serif; margin: 0; background: #f4f6f8; }
 main { max-width: 640px; margin: auto; padding: 16px; }
 h1 { color: #0b6e99; }
-form, .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+form, .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center; }
 input, select, button { padding: 8px; font-size: 15px; }
+.express-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; cursor: pointer; }
+.express-badge { display: inline-block; margin-left: 8px; padding: 2px 6px; font-size: 12px; font-weight: 700; color: #fff; background: #d93025; border-radius: 4px; }
 .card { background: #fff; border: 1px solid #d8dee4; border-radius: 8px; padding: 12px; margin-bottom: 8px; }
 .card button { margin: 8px 8px 0 0; }
 .msg { color: #b3121b; }

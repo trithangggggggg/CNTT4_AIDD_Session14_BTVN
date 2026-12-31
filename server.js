@@ -4,6 +4,7 @@ import {existsSync, readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {extname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {calculateOrderTotal} from './src/pricing.js';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const PORT = process.env.PORT || 4310;
@@ -12,8 +13,14 @@ const db = new DatabaseSync(process.env.DB_PATH || join(root, 'shop.db'));
 db.exec(`CREATE TABLE IF NOT EXISTS orders (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   customer TEXT, phone TEXT, service TEXT, weight REAL, total INTEGER,
-  status TEXT, received_date TEXT, pickup_date TEXT, delivered_date TEXT
+  status TEXT, received_date TEXT, pickup_date TEXT, delivered_date TEXT,
+  express INTEGER NOT NULL DEFAULT 0
 )`);
+
+const orderColumns = db.prepare('PRAGMA table_info(orders)').all();
+if (!orderColumns.some((column) => column.name === 'express')) {
+  db.exec('ALTER TABLE orders ADD COLUMN express INTEGER NOT NULL DEFAULT 0');
+}
 
 function day(n) {
   var d = new Date();
@@ -22,11 +29,11 @@ function day(n) {
 }
 
 if (db.prepare('SELECT COUNT(*) AS c FROM orders').get().c == 0) {
-  var ins = db.prepare('INSERT INTO orders (customer,phone,service,weight,total,status,received_date,pickup_date,delivered_date) VALUES (?,?,?,?,?,?,?,?,?)');
-  ins.run('Anh Dũng', '0901000111', 'wash', 3, 45000, 'delivered', day(-2), day(0), day(0));
-  ins.run('Chị Mai', '0901000222', 'wash_iron', 2, 60000, 'ready', day(-2), day(0), null);
-  ins.run('Bác Tâm', '0901000333', 'wash_dry', 7, 126000, 'washing', day(-1), day(1), null);
-  ins.run('Chị Hạnh', '0901000444', 'wash_dry', 5, 100000, 'received', day(0), day(2), null);
+  var ins = db.prepare('INSERT INTO orders (customer,phone,service,weight,total,status,received_date,pickup_date,delivered_date,express) VALUES (?,?,?,?,?,?,?,?,?,?)');
+  ins.run('Anh Dũng', '0901000111', 'wash', 3, 45000, 'delivered', day(-2), day(0), day(0), 0);
+  ins.run('Chị Mai', '0901000222', 'wash_iron', 2, 60000, 'ready', day(-2), day(0), null, 0);
+  ins.run('Bác Tâm', '0901000333', 'wash_dry', 7, 126000, 'washing', day(-1), day(1), null, 0);
+  ins.run('Chị Hạnh', '0901000444', 'wash_dry', 5, 100000, 'received', day(0), day(2), null, 0);
 }
 
 function send(res, code, data) {
@@ -36,7 +43,8 @@ function send(res, code, data) {
 
 function toJson(r) {
   return {id: r.id, customer: r.customer, phone: r.phone, service: r.service, weight: r.weight, total: r.total,
-    status: r.status, receivedDate: r.received_date, pickupDate: r.pickup_date, deliveredDate: r.delivered_date};
+    status: r.status, receivedDate: r.received_date, pickupDate: r.pickup_date, deliveredDate: r.delivered_date,
+    express: Boolean(r.express)};
 }
 
 function body(req) {
@@ -47,17 +55,6 @@ function body(req) {
       try { ok(JSON.parse(s) || {}); } catch (e) { ok({}); }
     });
   });
-}
-
-// tinh tien. sua gia thi nho sua ca ben App.jsx
-function calc(service, weight) {
-  var p = 0;
-  if (service == 'wash') p = 15000;
-  if (service == 'wash_dry') p = 20000;
-  if (service == 'wash_iron') p = 30000;
-  var t = p * weight;
-  if (weight >= 5) t = t - t * 0.1;
-  return Math.round(t);
 }
 
 const server = createServer(async (req, res) => {
@@ -84,8 +81,11 @@ const server = createServer(async (req, res) => {
     if (['wash', 'wash_dry', 'wash_iron'].indexOf(b.service) < 0) return send(res, 400, {error: 'Chưa chọn dịch vụ'});
     var w = Number(b.weight);
     if (!(w > 0 && w <= 100)) return send(res, 400, {error: 'Số kg không hợp lệ'});
-    var info = db.prepare('INSERT INTO orders (customer,phone,service,weight,total,status,received_date,pickup_date,delivered_date) VALUES (?,?,?,?,?,?,?,?,?)')
-      .run(String(b.customer).trim(), b.phone, b.service, w, calc(b.service, w), 'received', day(0), day(2), null);
+    var isExpress = b.express === true;
+    var pickupDate = isExpress ? day(0) : day(2);
+    var total = calculateOrderTotal(b.service, w, isExpress);
+    var info = db.prepare('INSERT INTO orders (customer,phone,service,weight,total,status,received_date,pickup_date,delivered_date,express) VALUES (?,?,?,?,?,?,?,?,?,?)')
+      .run(String(b.customer).trim(), b.phone, b.service, w, total, 'received', day(0), pickupDate, null, isExpress ? 1 : 0);
     return send(res, 201, toJson(db.prepare('SELECT * FROM orders WHERE id = ?').get(info.lastInsertRowid)));
   }
 
